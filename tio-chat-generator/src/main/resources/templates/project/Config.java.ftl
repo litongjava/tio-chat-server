@@ -2,7 +2,7 @@ package ${basePackage}.config;
 
 import nexus.io.context.BootConfiguration;
 <#if cloud>
-import nexus.io.tio.boot.cloud.nacos.TioBootNacos;
+import nexus.io.tio.cloud.nacos.TioBootNacos;
 </#if>
 import nexus.io.tio.boot.server.TioBootServer;
 import ${basePackage}.handler.HealthHandler;

@@ -17,12 +17,12 @@
   <dependencies>
     <dependency>
       <groupId>nexus.io</groupId>
-      <artifactId>tio-boot-cloud-gateway</artifactId>
+      <artifactId>tio-cloud-gateway</artifactId>
     </dependency>
     <dependency>
       <groupId>nexus.io</groupId>
-      <artifactId>tio-boot-cloud-nacos</artifactId>
-      <version>${tio-boot-cloud.version}</version>
+      <artifactId>tio-cloud-nacos</artifactId>
+      <version>${tio-cloud.version}</version>
     </dependency>
     <dependency>
       <groupId>nexus.io</groupId>

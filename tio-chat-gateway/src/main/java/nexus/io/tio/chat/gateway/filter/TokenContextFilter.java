@@ -1,8 +1,8 @@
 package nexus.io.tio.chat.gateway.filter;
 
-import nexus.io.tio.boot.cloud.gateway.GatewayExchange;
-import nexus.io.tio.boot.cloud.gateway.filter.GatewayFilterChain;
-import nexus.io.tio.boot.cloud.gateway.filter.GlobalFilter;
+import nexus.io.tio.cloud.gateway.GatewayExchange;
+import nexus.io.tio.cloud.gateway.filter.GatewayFilterChain;
+import nexus.io.tio.cloud.gateway.filter.GlobalFilter;
 import nexus.io.tio.chat.gateway.model.GatewaySession;
 import nexus.io.tio.utils.environment.EnvUtils;
 import nexus.io.tio.chat.gateway.service.SessionService;

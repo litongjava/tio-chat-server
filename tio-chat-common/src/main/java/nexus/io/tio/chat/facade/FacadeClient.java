@@ -11,16 +11,15 @@ import com.alibaba.fastjson2.JSONObject;
 import com.alibaba.fastjson2.JSONWriter;
 import com.jfinal.kit.Kv;
 
-import nexus.io.tio.boot.cloud.client.ServiceClient;
-import nexus.io.tio.boot.cloud.client.ServiceRequest;
-import nexus.io.tio.boot.cloud.client.ServiceResponse;
+import nexus.io.tio.cloud.client.ServiceClient;
+import nexus.io.tio.cloud.client.ServiceRequest;
+import nexus.io.tio.cloud.client.ServiceResponse;
 import nexus.io.tio.chat.consts.ChatCode;
 import nexus.io.tio.chat.utils.ChatErrors;
 import nexus.io.tio.utils.environment.EnvUtils;
 
 /**
- * 调用方：按服务名远程调用其他服务开放的能力。请求发往对方的内部接口
- * /internal/facade/{name}，不经过网关。
+ * 调用方：按服务名远程调用其他服务开放的能力。请求发往对方的内部接口 /internal/facade/{name}，不经过网关。
  */
 public class FacadeClient {
   public static final String SECRET_HEADER = "x-internal-secret";
@@ -38,8 +37,7 @@ public class FacadeClient {
 
   private static Object call(String serviceId, String path, Method method, Object[] args) {
     List<Object> list = args == null ? new ArrayList<>() : Arrays.asList(args);
-    String body = JSON.toJSONString(Kv.by("method", method.getName()).set("args", list),
-        JSONWriter.Feature.WriteNulls);
+    String body = JSON.toJSONString(Kv.by("method", method.getName()).set("args", list), JSONWriter.Feature.WriteNulls);
     ServiceResponse response = ServiceClient.me().call(serviceId,
         ServiceRequest.post(path).header(SECRET_HEADER, secret()).json(body));
     JSONObject result = JSON.parseObject(response.getBodyString());

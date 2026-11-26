@@ -22,8 +22,8 @@
 <#if cloud>
     <dependency>
       <groupId>nexus.io</groupId>
-      <artifactId>tio-boot-cloud-nacos</artifactId>
-      <version>${tioBootCloudVersion}</version>
+      <artifactId>tio-cloud-nacos</artifactId>
+      <version>${tioCloudVersion}</version>
     </dependency>
 </#if>
 <#if seata>

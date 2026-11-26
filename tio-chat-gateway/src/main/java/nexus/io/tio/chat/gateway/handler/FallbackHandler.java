@@ -1,7 +1,7 @@
 package nexus.io.tio.chat.gateway.handler;
 
 import lombok.extern.slf4j.Slf4j;
-import nexus.io.tio.boot.cloud.gateway.GatewayExchange;
+import nexus.io.tio.cloud.gateway.GatewayExchange;
 import nexus.io.tio.chat.gateway.utils.GatewayResp;
 import nexus.io.tio.http.common.HttpRequest;
 import nexus.io.tio.http.common.HttpResponse;

@@ -2,8 +2,8 @@ package nexus.io.tio.chat.config;
 
 import java.util.List;
 
-import nexus.io.tio.boot.cloud.nacos.NacosProperties;
-import nexus.io.tio.boot.cloud.nacos.TioBootNacos;
+import nexus.io.tio.cloud.nacos.NacosProperties;
+import nexus.io.tio.cloud.nacos.TioBootNacos;
 import nexus.io.tio.utils.environment.EnvUtils;
 
 /**

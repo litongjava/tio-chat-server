@@ -2,8 +2,8 @@ package nexus.io.tio.chat.gateway.config;
 
 import nexus.io.context.BootConfiguration;
 import nexus.io.hook.HookCan;
-import nexus.io.tio.boot.cloud.gateway.TioBootGateway;
-import nexus.io.tio.boot.cloud.nacos.TioBootNacos;
+import nexus.io.tio.cloud.gateway.TioBootGateway;
+import nexus.io.tio.cloud.nacos.TioBootNacos;
 import nexus.io.tio.boot.server.TioBootServer;
 import nexus.io.tio.chat.gateway.filter.TokenContextFilter;
 import nexus.io.tio.chat.gateway.handler.DocPageHandler;

@@ -1,6 +1,6 @@
 # tio-chat-server
 
-基于 [tio-boot](https://github.com/litongjava/tio-boot) 与 [tio-boot-cloud](https://github.com/litongjava/tio-boot-cloud) 的即时通讯服务端。按原系统的微服务划分为 oauth、base、system、im、ai、ws 六个模块和一个网关，支持两种运行方式：
+基于 [tio-boot](https://github.com/litongjava/tio-boot) 与 [tio-cloud](https://github.com/litongjava/tio-cloud) 的即时通讯服务端。按原系统的微服务划分为 oauth、base、system、im、ai、ws 六个模块和一个网关，支持两种运行方式：
 
 - **所有模块一个服务**：`tio-chat-all` 一个进程提供全部接口，部署简单，不需要 Nacos。
 - **微服务**：每个模块单独运行并注册到 Nacos，客户端通过 `tio-chat-gateway` 访问，各服务可以独立扩容和发布。
