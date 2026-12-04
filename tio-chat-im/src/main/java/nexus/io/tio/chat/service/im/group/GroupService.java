@@ -363,7 +363,7 @@ public class GroupService {
   }
 
   /**
-   * 移除成员；群成员不超过 3 人时直接解散
+   * 移除成员；只删除本次勾选的成员，不根据剩余人数解散群聊
    */
   public void removeMembers(long uid, Long roomId, Collection<Long> uidList) {
     ChatErrors.require(!Objects.equals(roomId, ImConst.DEF_ROOM_ID), "官方群聊无法移除");
@@ -371,10 +371,6 @@ public class GroupService {
     long groupId = group.getLong("id");
     Integer selfRole = role(uid, groupId);
     ChatErrors.require(selfRole != 4, "用户不在群里");
-    if (rooms().groupMemberUids(roomId, false).size() <= 3) {
-      exit(true, uid, roomId);
-      return;
-    }
     NoticeService noticeService = Aop.get(NoticeService.class);
     for (Long removed : uidList) {
       Integer removedRole = role(removed, groupId);
