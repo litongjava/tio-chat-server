@@ -25,6 +25,7 @@ public interface WsRespType {
   String ROOM_DISSOLUTION = "roomDissolution";
   String GROUP_SET_ADMIN = "groupSetAdmin";
   String ROOM_GROUP_NOTICE_READ_MSG = "roomGroupNoticeReadMsg";
+  String ROOM_NOTICE_DELETED = "roomNoticeDeleted";
   String FEED_SEND_MSG = "feedSendMsg";
   String FEED_NOTIFY = "feedNotify";
   String ROOM_NOTIFICATION = "roomNotification";

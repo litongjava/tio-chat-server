@@ -4,6 +4,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import com.jfinal.kit.Kv;
@@ -16,6 +17,7 @@ import nexus.io.tio.chat.consts.MsgType;
 import nexus.io.tio.chat.consts.WsRespType;
 import nexus.io.tio.chat.model.common.IPageResp;
 import nexus.io.tio.chat.model.im.chat.ChatMessageReq;
+import nexus.io.tio.chat.model.im.chat.MessageRecord;
 import nexus.io.tio.chat.model.ws.WsBaseResp;
 import nexus.io.tio.chat.service.im.RoomQueryService;
 import nexus.io.tio.chat.service.im.chat.MessageService;
@@ -23,6 +25,7 @@ import nexus.io.tio.chat.utils.ChatErrors;
 import nexus.io.tio.chat.utils.DbRows;
 import nexus.io.tio.chat.utils.Values;
 import nexus.io.tio.chat.ws.PushService;
+import nexus.io.tio.utils.json.JsonUtils;
 import nexus.io.tio.utils.snowflake.SnowflakeIdUtils;
 
 /**
@@ -42,51 +45,88 @@ public class AnnouncementService {
 
   private Kv entity(Kv row) {
     return Kv.by("id", row.getLong("id")).set("roomId", row.getLong("room_id")).set("uid", row.getLong("uid"))
-        .set("content", row.getStr("content")).set("top", Values.toBool(row.get("top")))
+        .set("content", row.getStr("content")).set("imageUrls", imageUrls(row.get("image_urls")))
+        .set("top", Values.toBool(row.get("top")))
         .set("createTime", Values.time(row.get("create_time"))).set("updateTime", Values.time(row.get("update_time")))
         .set("createBy", row.getLong("create_by")).set("updateBy", row.getLong("update_by"));
   }
 
-  public boolean push(long uid, Long roomId, String content, Boolean top) {
+  /** 从请求体的 imageUrls 或库里的 JSON 列解析图片地址 */
+  public static List<String> imageUrls(Object value) {
+    if (value == null) {
+      return null;
+    }
+    if (value instanceof List) {
+      List<String> urls = new ArrayList<>();
+      for (Object item : (List<?>) value) {
+        if (item != null) {
+          urls.add(item.toString());
+        }
+      }
+      return urls;
+    }
+    String json = value.toString().trim();
+    if (json.isEmpty()) {
+      return null;
+    }
+    List<String> urls = JsonUtils.parseArray(json, String.class);
+    return urls == null || urls.isEmpty() ? null : urls;
+  }
+
+  private static void validateImageUrls(List<String> imageUrls) {
+    if (imageUrls == null) {
+      return;
+    }
+    ChatErrors.require(imageUrls.size() <= 4, "公告图片最多4张");
+    for (String url : imageUrls) {
+      ChatErrors.require(url != null && !url.isBlank(), "公告图片地址不能为空");
+    }
+  }
+
+  public boolean push(long uid, Long roomId, String content, Boolean top, List<String> imageUrls) {
     if (!canManage(uid, roomId)) {
       return false;
     }
+    validateImageUrls(imageUrls);
     List<Long> members = Aop.get(RoomQueryService.class).groupMemberUids(roomId, false);
     if (members.isEmpty()) {
       return false;
     }
     long id = SnowflakeIdUtils.id();
     LocalDateTime now = LocalDateTime.now();
+    List<String> storedImageUrls = imageUrls == null ? List.of() : imageUrls;
     Db.tx(() -> {
       if (Values.isTrue(top)) {
         Db.update("update im_announcements set top=0 where room_id=? and top=1", roomId);
       }
       DbRows.save("im_announcements", Row.by("id", id).set("room_id", roomId).set("uid", uid).set("content", content)
-          .set("top", Values.isTrue(top)).set("create_by", uid).set("create_time", now).set("update_time", now)
-          .set("tenant_id", 1L));
+          .set("image_urls", JsonUtils.toJson(storedImageUrls)).set("top", Values.isTrue(top)).set("create_by", uid)
+          .set("create_time", now).set("update_time", now).set("tenant_id", 1L));
       for (Long member : members) {
         DbRows.save("im_announcements_read_records", Row.by("id", SnowflakeIdUtils.id()).set("announcements_id", id)
             .set("uid", member).set("is_check", 0).set("create_by", uid).set("tenant_id", 1L));
       }
       return true;
     });
-    sendNoticeMessage(uid, roomId, id, content, Values.isTrue(top), now);
+    sendNoticeMessage(uid, roomId, id, content, storedImageUrls, Values.isTrue(top), now);
     return true;
   }
 
-  private void sendNoticeMessage(long uid, long roomId, long id, String content, boolean top, LocalDateTime time) {
+  private void sendNoticeMessage(long uid, long roomId, long id, String content, List<String> imageUrls, boolean top,
+      LocalDateTime time) {
     long millis = time.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
-    Kv body = Kv.by("id", id).set("roomId", roomId).set("uid", uid).set("content", content).set("createTime", millis)
-        .set("top", top);
+    Kv body = Kv.by("id", id).set("roomId", roomId).set("uid", uid).set("content", content)
+        .set("imageUrls", imageUrls).set("createTime", millis).set("top", top);
     ChatMessageReq req = ChatMessageReq.of(roomId, MsgType.NOTICE, body);
     req.setSkip(true);
     Aop.get(MessageService.class).send(req, uid);
   }
 
-  public boolean edit(long uid, Long id, Long roomId, String content, Boolean top) {
+  public boolean edit(long uid, Long id, Long roomId, String content, Boolean top, List<String> imageUrls) {
     if (!canManage(uid, roomId)) {
       return false;
     }
+    validateImageUrls(imageUrls);
     Kv old = Db.findFirstMap("select * from im_announcements where id=? and is_del=0", id);
     if (old == null) {
       return false;
@@ -95,10 +135,19 @@ public class AnnouncementService {
     if (Values.isTrue(top)) {
       Db.update("update im_announcements set top=0 where room_id=? and top=1", roomId);
     }
-    boolean ok = Db.update("update im_announcements set content=?, top=?, update_time=?, update_by=? where id=?", content,
-        Values.isTrue(top), now, uid, id) > 0;
+    boolean ok;
+    List<String> effectiveImageUrls;
+    if (imageUrls == null) {
+      effectiveImageUrls = imageUrls(old.get("image_urls"));
+      ok = Db.update("update im_announcements set content=?, top=?, update_time=?, update_by=? where id=?", content,
+          Values.isTrue(top), now, uid, id) > 0;
+    } else {
+      effectiveImageUrls = imageUrls;
+      ok = Db.update("update im_announcements set content=?, image_urls=?, top=?, update_time=?, update_by=? where id=?",
+          content, JsonUtils.toJson(imageUrls), Values.isTrue(top), now, uid, id) > 0;
+    }
     if (ok) {
-      sendNoticeMessage(uid, roomId, id, content, Values.isTrue(top), now);
+      sendNoticeMessage(uid, roomId, id, content, effectiveImageUrls, Values.isTrue(top), now);
     }
     return ok;
   }
@@ -119,7 +168,8 @@ public class AnnouncementService {
     ChatErrors.require(row != null, "公告不存在");
     long count = readCount(id);
     return Kv.by("id", row.getLong("id")).set("roomId", row.getLong("room_id")).set("uid", row.getLong("uid"))
-        .set("content", row.getStr("content")).set("createTime", Values.time(row.get("create_time"))).set("count", count)
+        .set("content", row.getStr("content")).set("imageUrls", imageUrls(row.get("image_urls")))
+        .set("createTime", Values.time(row.get("create_time"))).set("count", count)
         .set("top", Values.toBool(row.get("top")));
   }
 
@@ -148,6 +198,38 @@ public class AnnouncementService {
     if (contributor == 0 && !canManage(uid, row.getLong("room_id"))) {
       return false;
     }
-    return Db.update("update im_announcements set is_del=1 where id=?", id) > 0;
+    boolean deleted = Db.update("update im_announcements set is_del=1 where id=?", id) > 0;
+    if (deleted) {
+      markNoticeMessagesDeleted(row.getLong("room_id"), id);
+    }
+    return deleted;
+  }
+
+  /**
+   * 公告删除后，把群里引用该公告的消息标记为已删除，并通知群成员
+   */
+  private void markNoticeMessagesDeleted(long roomId, long announcementId) {
+    List<Kv> rows = Db.findMaps("select * from im_message where room_id=? and type=? and is_del=0", roomId, MsgType.NOTICE);
+    if (rows.isEmpty()) {
+      return;
+    }
+    List<Long> members = Aop.get(RoomQueryService.class).receiverUids(roomId);
+    for (Kv row : rows) {
+      MessageRecord message = MessageRecord.from(row);
+      if (message == null) {
+        continue;
+      }
+      Map<String, Object> notice = message.extraMap("noticeMsgDTO");
+      if (notice == null || !Objects.equals(Values.toLong(notice.get("id")), announcementId)) {
+        continue;
+      }
+      notice.put("content", "");
+      notice.put("imageUrls", null);
+      notice.put("deleted", true);
+      Db.update("update im_message set extra=? where id=?", JsonUtils.toJson(message.getExtra()), message.getId());
+      Kv data = Kv.by("msgId", String.valueOf(message.getId())).set("roomId", String.valueOf(roomId))
+          .set("announcementId", String.valueOf(announcementId));
+      Aop.get(PushService.class).push(WsBaseResp.of(WsRespType.ROOM_NOTICE_DELETED, data), members);
+    }
   }
 }

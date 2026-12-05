@@ -46,6 +46,10 @@ public class NoticeMsgHandler extends AbstractMsgHandler {
 
   @Override
   public String showContact(MessageRecord message) {
+    Map<String, Object> notice = message.extraMap("noticeMsgDTO");
+    if (notice != null && Boolean.TRUE.equals(notice.get("deleted"))) {
+      return "[公告] 已删除";
+    }
     return "[公告]";
   }
 }

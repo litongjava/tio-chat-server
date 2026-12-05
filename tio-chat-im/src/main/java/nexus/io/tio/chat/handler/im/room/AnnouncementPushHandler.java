@@ -1,5 +1,7 @@
 package nexus.io.tio.chat.handler.im.room;
 
+import java.util.List;
+
 import com.jfinal.kit.Kv;
 
 import nexus.io.jfinal.aop.Aop;
@@ -17,6 +19,8 @@ public class AnnouncementPushHandler {
     Kv body = ParameterValidationUtils.bodyKv(request);
     ParameterValidationUtils.notBlank(body.getStr("content"), "公告内容不能为空");
     AnnouncementService service = Aop.get(AnnouncementService.class);
-    return ChatResp.ok(service.push(LoginContext.uid(), Values.toLong(body.get("roomId")), body.getStr("content"), Values.toBool(body.get("top"))));
+    List<String> imageUrls = AnnouncementService.imageUrls(body.get("imageUrls"));
+    return ChatResp.ok(service.push(LoginContext.uid(), Values.toLong(body.get("roomId")), body.getStr("content"),
+        Values.toBool(body.get("top")), imageUrls));
   }
 }
