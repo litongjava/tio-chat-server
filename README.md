@@ -1,6 +1,6 @@
 # tio-chat-server
 
-基于 [tio-boot](https://github.com/litongjava/tio-boot) 与 [tio-cloud](https://github.com/litongjava/tio-cloud) 的即时通讯服务端。按原系统的微服务划分为 oauth、base、system、im、ai、ws 六个模块和一个网关，支持两种运行方式：
+基于 [tio-boot](https://github.com/litongjava/tio-boot) 与 [tio-cloud](https://github.com/litongjava/tio-cloud) 的即时通讯服务端。按原系统的微服务划分为 oauth、base、system、im、ai、ws、generator 七个模块和一个网关，支持两种运行方式：
 
 - **所有模块一个服务**：`tio-chat-all` 一个进程提供全部接口，部署简单，不需要 Nacos。
 - **微服务**：每个模块单独运行并注册到 Nacos，客户端通过 `tio-chat-gateway` 访问，各服务可以独立扩容和发布。
@@ -23,7 +23,11 @@
 - MySQL 8
 - Redis 6+
 
-### 用 Docker 启动 MySQL 与 Redis
+### 使用已有 MySQL 与 Redis
+
+整合服务的七个模块共用一个 JDBC 数据源，不需要每个模块单独建库。使用已有实例时，确认目标库同时包含基础表（如 `def_dict`）和 IM 表（如 `im_user`）。HuLa 微服务部署记录中的 `luohuo_dev` 是业务库，`luohuo_im_01` 是 IM 库。整合模式若只连接 `luohuo_dev`，可以验证系统配置等业务接口，但不能据此判断依赖 `im_user`、`im_room` 的聊天接口也可用。连接配置和验证方法见下方「构建与启动」。
+
+### 首次安装：用 Docker 启动 MySQL 与 Redis
 
 ```shell
 docker run -d --name tio-chat-mysql -p 3306:3306 \
@@ -43,7 +47,7 @@ docker exec -i tio-chat-mysql mysql -uroot -p'robot_123456#' tio_chat < im.sql
 
 ## 配置
 
-`tio-chat-common/src/main/resources/app.properties` 为所有服务共用的配置，`app-dev.properties` 为开发环境配置，也可以用命令行参数、环境变量或 `.env` 覆盖。网关的配置在 `tio-chat-gateway/src/main/resources/app.properties`。
+业务服务共用 `tio-chat-common` 的 `app.properties` 和开发环境配置 `app-dev.properties`，也可以用命令行参数、环境变量或 `.env` 覆盖。网关使用 `tio-chat-gateway` 自己的 `app.properties`。
 
 - `server.port`：服务端口。所有模块一个服务时默认 18760；单独运行时 oauth 18773、base 18764、system 19877、generator 18780、im 18778、ai 18877、ws 19778，网关 18760
 - `nacos.server-addr` / `nacos.namespace` / `nacos.username` / `nacos.password`：Nacos，微服务方式使用
@@ -66,7 +70,15 @@ docker exec -i tio-chat-mysql mysql -uroot -p'robot_123456#' tio_chat < im.sql
 
 图片、文件、语音、视频由客户端直传对象存储：客户端调用 `/api/system/anyTenant/storage/provider` 得到存储引擎，再调用 `/api/system/anyTenant/ossToken?scene=chat&fileName=...` 取得预签名 PUT 地址 `uploadUrl` 和下载地址 `downloadUrl`，把文件 PUT 到 `uploadUrl` 后，消息里只保存 `downloadUrl`。服务端不经手文件内容。
 
-本地用 MinIO 时，先启动一个容器并建一个允许匿名下载的桶（官方镜像已不在 Docker Hub 发布，这里使用社区维护的同名构建，命令行参数与官方一致）：
+HuLa 部署使用 MinIO。如果已有 MinIO，不需要再启动容器或改写密钥。先请求 `storage/provider`：`data.provider` 应为 `minio`。若本地返回 `qiniu`，先确认 `JDBC_URL` 指向预期的业务库，再在该库执行下面的只读查询。这个接口只反映配置，不会连接 MinIO；实际上传和下载可用本节末尾的示例验证。
+
+```sql
+select database() as db_name, config_value as storage_provider
+from base_config
+where config_key = 'storageDefault' and is_del = 0;
+```
+
+仅在没有现成 MinIO、需要本地联调时，才使用下面的容器和示例配置：
 
 ```shell
 docker run -d --name tio-chat-minio -p 9000:9000 -p 9001:9001 \
@@ -100,7 +112,7 @@ curl "$D"
 
 注意：
 
-- 预签名签的是 `host`，`minioEndpoint` 必须是客户端实际访问的地址（容器内外、域名与 IP 不能混用）。
+- `minioEndpoint` 必须是客户端实际访问的地址。预签名包含 `Host`；经过反向代理时需保留客户端请求的 `Host`（包括非默认端口），否则 MinIO 会拒绝签名。
 - 桌面客户端只允许向 `https` 地址上传，生产环境需要给 MinIO 配置 HTTPS（或放在 HTTPS 反向代理之后），`minioUrlPrefix` 填对外的下载地址；浏览器联调可以直接用 `http`。
 - MinIO 默认允许任意来源的跨域请求，浏览器直传无需额外配置；如果放在反向代理后面，代理需要放行 `PUT` 与 `OPTIONS`。
 
@@ -137,15 +149,42 @@ select <新编号>, id, <用户 uid>, 1, now(), 0, 1 from base_role where code='
 
 ## 构建与启动
 
+聊天项目使用 tio-boot 的 `GenericModule` 启动 API。如果使用框架源码，在框架的 Maven 根目录用 **JDK 8** 安装所需模块；本地 Maven 仓库已有包含该 API 的依赖时，可直接打包聊天项目。
+
+```shell
+mvn -pl tio-boot -am install -DskipTests -Dmaven.javadoc.skip=true -Dgpg.skip=true
+```
+
+再回到本仓库根目录，切回聊天应用使用的 **JDK 21** 并打包：
+
 ```shell
 mvn clean package -DskipTests -Dgpg.skip
 ```
 
 ### 所有模块一个服务
 
-```shell
-java -jar tio-chat-all/target/tio-chat-server.jar
+在 IDE 中选择 `tio-chat-all` 模块，直接运行 `ChatServerApp.main()`，即可在一个进程中启动七个业务模块。把 `JDBC_URL`、`JDBC_USER`、`JDBC_PSWD` 放在运行配置的环境变量中，不需要先打包，也不需要额外启动网关或 Nacos。
+
+在终端运行打包好的 `tio-chat-server.jar` 会调用同一个主类。以下 Bash 示例使用已有 MySQL 和本机 Redis，在终端输入库名、用户名和密码；密码不出现在启动命令中。AI 模块启动时会在所选库执行 `CREATE TABLE IF NOT EXISTS ai_workflow`，请先确认库名和建表权限。
+
+```bash
+read -rp '聊天数据库名: ' CHAT_DB
+read -rp 'MySQL 用户名: ' JDBC_USER
+read -rsp 'MySQL 密码: ' JDBC_PSWD; echo
+export JDBC_USER JDBC_PSWD
+export JDBC_URL="jdbc:mysql://127.0.0.1:3306/${CHAT_DB}?serverTimezone=Asia/Shanghai&characterEncoding=utf8&allowPublicKeyRetrieval=true&useSSL=false"
+export REDIS_HOST=127.0.0.1 REDIS_PORT=6379
+java -jar tio-chat-all/target/tio-chat-server.jar --server.address=127.0.0.1
 ```
+
+另开终端，先检查服务能否响应，再验证数据库读取：
+
+```shell
+curl -fsS http://127.0.0.1:18760/health
+curl -fsS http://127.0.0.1:18760/api/system/anyTenant/storage/provider
+```
+
+第一条应返回 `success: true`、`data: "ok"`。第二条的 `data.provider` 来自 `base_config` 中未删除的 `storageDefault` 配置；它验证了数据库查询，不会向对象存储上传文件。
 
 或使用 Docker：
 
@@ -159,12 +198,12 @@ docker run -d -p 18760:18760 -e JDBC_URL=... -e REDIS_HOST=... tio-chat-server
 先按 tio-boot 文档“微服务”一章启动 Nacos 并创建命名空间 `hula-dev`，然后：
 
 ```shell
-scripts/services.sh start    # 启动 6 个服务和网关，日志在 logs/services
+scripts/services.sh start    # 启动 7 个服务和网关，日志在 logs/services
 scripts/services.sh status
 scripts/services.sh stop
 ```
 
-也可以分别启动。除 ws 外每个服务可以运行多个实例（换端口即可），网关按服务名负载均衡：
+也可以分别启动。运行多个实例时指定不同端口，网关按服务名负载均衡；多个 WS 实例通过 Redis 转发推送：
 
 ```shell
 java -jar tio-chat-oauth/target/tio-chat-oauth.jar
@@ -257,7 +296,7 @@ scripts/setup-deepseek.sh   # 登记 DeepSeek 模型（见“AI 模型”一节�
 ## 目录结构
 
 ```
-tio-chat-common    公共部分：实体、上下文、工具、Token 校验、推送与在线状态、通用增删改查、模块启动框架、跨模块调用
+tio-chat-common    公共部分：实体、上下文、工具、Token 校验、推送与在线状态、通用增删改查、共享启动配置、跨模块调用
 tio-chat-oauth     登录、注册、token、验证码、扫码与第三方登录        OauthServerApp
 tio-chat-base      后台管理：租户、用户、组织、角色资源、字典参数、日志  BaseServerApp
 tio-chat-system    系统配置、对象存储、地图与翻译                      SystemServerApp
@@ -269,4 +308,39 @@ tio-chat-all       所有模块一个服务                                    C
 tio-chat-gateway   网关                                                GatewayApp
 ```
 
-每个业务模块内部按 `handler`（每个接口一个 Handler）、`service`、`config/route`（路由注册）分包，模块入口是实现 `ChatModule` 的 `XxxModule`。
+每个 Maven 子模块使用 `nexus.io.tio.chat.<模块名>` 作为根包。例如，IM 的接口、服务和路由分别在 `im.handler`、`im.service` 和 `im.config.route` 下；跨模块共享的类在 `nexus.io.tio.chat.common` 下。整合 JAR 的主类是 `nexus.io.tio.chat.all.ChatServerApp`。
+
+升级已有部署时，检查 `def_interface.script` 和 `def_msg_template.script` 中自定义 Groovy 脚本的 import。例如，消息策略的 `nexus.io.tio.chat.service.base.msg.*` 已移到 `nexus.io.tio.chat.base.service.msg.*`。重新部署 JAR 不会改写数据库中的脚本。
+
+### 两种部署，共用同一份模块代码
+
+**独立 IM。** `ImModule` 通过 `serviceName()` 和 `defaultPort()` 提供服务名和默认端口，通过 `config(router)` 注册接口。入口只需传入模块和共享配置，不用继承 `ChatBootConfig` 或重复指定端口：
+
+```java
+package nexus.io.tio.chat.im;
+
+import nexus.io.tio.boot.TioApplication;
+import nexus.io.tio.chat.common.boot.ChatBootConfig;
+
+public class ImServerApp {
+  public static void main(String[] args) {
+    TioApplication.run(new ChatBootConfig(), new ImModule(), args);
+  }
+}
+```
+
+**整合部署。** `ChatModules.all()` 按 OAuth、IM、Base、System、AI、WS、Generator 的顺序返回模块。框架按顺序把路由注册到同一个服务，只调用一次 `run`，不会逐个启动七个服务器。整合端口由 `ChatServerConfig` 设置，默认 `18760`，可用 `--server.port` 覆盖。
+
+```java
+package nexus.io.tio.chat.all;
+
+import nexus.io.tio.boot.TioApplication;
+
+public class ChatServerApp {
+  public static void main(String[] args) {
+    TioApplication.run(new ChatServerConfig(), ChatModules.all(), args);
+  }
+}
+```
+
+两个入口都省略了扫描入口类，因为聊天模块显式注册路由。若扩展模块需要注解扫描，可把带 `@AComponentScan` 的类作为 `run` 的第一个参数，仍然显式传入同一份配置和模块。

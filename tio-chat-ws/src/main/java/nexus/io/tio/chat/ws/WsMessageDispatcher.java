@@ -6,7 +6,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import com.jfinal.kit.Kv;
 
 import lombok.extern.slf4j.Slf4j;
-import nexus.io.tio.chat.context.LoginSession;
+import nexus.io.tio.chat.common.context.LoginSession;
 import nexus.io.tio.core.ChannelContext;
 import nexus.io.tio.utils.json.JsonUtils;
 

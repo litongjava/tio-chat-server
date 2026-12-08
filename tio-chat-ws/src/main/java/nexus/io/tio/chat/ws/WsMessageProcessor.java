@@ -2,7 +2,7 @@ package nexus.io.tio.chat.ws;
 
 import com.jfinal.kit.Kv;
 
-import nexus.io.tio.chat.context.LoginSession;
+import nexus.io.tio.chat.common.context.LoginSession;
 import nexus.io.tio.core.ChannelContext;
 
 /**

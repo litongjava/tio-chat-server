@@ -23,6 +23,11 @@
     </dependency>
     <dependency>
       <groupId>nexus.io</groupId>
+      <artifactId>tio-utils</artifactId>
+      <version>${tio-boot.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>nexus.io</groupId>
       <artifactId>tio-cloud-nacos</artifactId>
       <version>${tio-cloud.version}</version>
     </dependency>

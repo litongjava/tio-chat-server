@@ -104,7 +104,7 @@ $MYSQL -e "update base_role set is_del=1 where id=$PR; update def_resource set i
 echo "== groovy interface and template script"
 MYSQLI=${MYSQL/docker exec/docker exec -i}
 IID=$(date +%s%N | cut -c1-18)
-SCRIPT='import nexus.io.tio.chat.service.base.msg.*
+SCRIPT='import nexus.io.tio.chat.base.service.msg.*
 class SmokeStrategy implements MsgStrategy { MsgResult exec(MsgParam p) { MsgResult.of(true, "groovy:" + p.phoneNumbers()) } }'
 python3 - "$IID" "$TS" "$SCRIPT" <<'PY' > "/tmp/sec_$TS.sql"
 import sys

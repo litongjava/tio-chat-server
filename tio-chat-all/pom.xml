@@ -11,7 +11,7 @@
   <description>所有模块打包成一个服务运行</description>
 
   <properties>
-    <main.class>nexus.io.tio.chat.ChatServerApp</main.class>
+    <main.class>nexus.io.tio.chat.all.ChatServerApp</main.class>
   </properties>
 
   <dependencies>

@@ -65,15 +65,17 @@ curl -s -o "$WORK/code.zip" "$HOST$G/downloadZip?ids=$ID&template=BACKEND" -H "t
 mkdir "$WORK/src" "$WORK/classes"; (cd "$WORK/src" && unzip -q ../code.zip && find . -type f | sed 's#.*/##' | sort | tr '\n' ' '); echo
 ENT=$(api GET "$G/detail?id=$ID" "$TA" | json "d['data']['entityName']")
 cat > "$WORK/DemoMain.java" <<JAVA
-import nexus.io.tio.chat.boot.ChatApplication;
-import nexus.io.tio.chat.boot.ChatModule;
+import nexus.io.tio.boot.module.GenericModule;
+import nexus.io.tio.boot.TioApplication;
+import nexus.io.tio.chat.common.boot.ChatBootConfig;
 import nexus.io.tio.http.server.router.HttpRequestRouter;
 public class DemoMain {
   public static void main(String[] args) {
-    ChatApplication.runService(DemoMain.class, args, "gen-demo", 18790, new ChatModule() {
+    TioApplication.run(new ChatBootConfig(), new GenericModule() {
       public String serviceName() { return "gen-demo"; }
+      public int defaultPort() { return 18790; }
       public void config(HttpRequestRouter router) { new demo.app.gen.config.route.${ENT}RouteConfig().config(router); }
-    });
+    }, args);
   }
 }
 JAVA

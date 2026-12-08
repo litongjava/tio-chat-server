@@ -43,15 +43,17 @@ curl -s -o "$WORK/code.zip" "$HOST$G/downloadZip?${QIDS}template=BACKEND" -H "to
 mkdir "$WORK/src" "$WORK/classes"; (cd "$WORK/src" && unzip -q ../code.zip)
 ROUTES=""; for t in $M $TR $RO $WO $PO $CA $NO $TE $EC; do ROUTES="$ROUTES new demo.app.opt.config.route.$(ent $t)RouteConfig().config(router);"; done
 cat > "$WORK/DemoMain.java" <<JAVA
-import nexus.io.tio.chat.boot.ChatApplication;
-import nexus.io.tio.chat.boot.ChatModule;
+import nexus.io.tio.boot.module.GenericModule;
+import nexus.io.tio.boot.TioApplication;
+import nexus.io.tio.chat.common.boot.ChatBootConfig;
 import nexus.io.tio.http.server.router.HttpRequestRouter;
 public class DemoMain {
   public static void main(String[] args) {
-    ChatApplication.runService(DemoMain.class, args, "gen-demo", $PORT, new ChatModule() {
+    TioApplication.run(new ChatBootConfig(), new GenericModule() {
       public String serviceName() { return "gen-demo"; }
+      public int defaultPort() { return $PORT; }
       public void config(HttpRequestRouter router) { $ROUTES }
-    });
+    }, args);
   }
 }
 JAVA
