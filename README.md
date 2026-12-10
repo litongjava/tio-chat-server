@@ -228,6 +228,8 @@ java -jar tio-chat-gateway/target/tio-chat-gateway.jar
 
 客户端配置：HTTP 地址 `http://<host>:18760/api`，WebSocket 地址 `ws://<host>:18760/api/ws/ws`，两种运行方式相同。
 
+本机单体与 Android 真机、Web 打包预览共用局域网的配置及验收步骤，见[局域网客户端联调](docs/lan-clients.md)。
+
 ## 接口分组
 
 - `/api/oauth`：登录、注册、验证码、扫码登录、个人信息、字典与参数

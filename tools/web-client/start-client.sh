@@ -5,7 +5,8 @@
 set -e
 CLIENT_DIR=${CLIENT_DIR:?set CLIENT_DIR to the client source directory}
 cd "$CLIENT_DIR"
-# this server serves its API under /api, so the client's dev proxy keeps the prefix
+# Keep HTTP and WebSocket on the same proxy even with client-local build overrides.
+export VITE_WEB_API_BASE=/api VITE_WEB_WS_URL=/api/ws/ws
 export WEB_API_TARGET=${API_TARGET:-http://127.0.0.1:18760} WEB_API_STRIP_PREFIX=false WEB_PORT=${WEB_PORT:-6131}
 # use the client's own vite when dependencies are installed, so a broken global pnpm does not matter
 if [ -x node_modules/.bin/vite ]; then

@@ -121,7 +121,9 @@ public class TokenService {
       return null;
     }
     String key = RedisKeys.REFRESH_TOKEN + refreshToken;
-    String json = Redis.call(jedis -> jedis.getDel(key));
+    // Consume once, atomically, even on servers without GETDEL.
+    String json = Redis.call(jedis -> (String) jedis.eval(
+        "local value = redis.call('GET', KEYS[1]); redis.call('DEL', KEYS[1]); return value", 1, key));
     if (json == null) {
       return null;
     }
