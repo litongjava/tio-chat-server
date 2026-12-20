@@ -5,6 +5,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 import nexus.io.db.activerecord.Db;
 import nexus.io.jfinal.aop.Aop;
@@ -21,17 +22,21 @@ public class OnlineService {
   public static final String GROUP_ONLINE = "luohuo:group_members_online:";
 
   public void online(long uid, String clientId) {
-    sync(uid, clientId, true);
+    sync(uid, clientId, true, () -> false);
   }
 
-  public void offline(long uid, String clientId) {
-    sync(uid, clientId, false);
+  public boolean offline(long uid, String clientId, BooleanSupplier stillConnected) {
+    return sync(uid, clientId, false, stillConnected);
   }
 
-  private void sync(long uid, String clientId, boolean online) {
+  private boolean sync(long uid, String clientId, boolean online, BooleanSupplier stillConnected) {
     String deviceKey = uid + ":" + clientId;
     String lockId = Redis.use().lock("syncOnline:" + uid, 10, 5);
     try {
+      // 等待用户锁时同一设备可能已经重连，旧连接不能删除新连接的在线记录。
+      if (!online && stillConnected.getAsBoolean()) {
+        return false;
+      }
       boolean noOtherDevices = noOtherDevices(uid, deviceKey);
       long now = System.currentTimeMillis();
       List<Long> roomIds = groupRoomIds(uid);
@@ -56,6 +61,7 @@ public class OnlineService {
           pushStatusChange(roomIds, uid, clientId, WsRespType.OFFLINE);
         }
       }
+      return true;
     } finally {
       if (lockId != null) {
         Redis.use().unlock("syncOnline:" + uid, lockId);
