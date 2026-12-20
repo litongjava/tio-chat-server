@@ -1,27 +1,23 @@
 package nexus.io.tio.chat.generator.service;
 
 import java.sql.Connection;
-import java.sql.DatabaseMetaData;
 import java.sql.DriverManager;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 import java.util.regex.Pattern;
 
 import com.jfinal.kit.Kv;
 
+import nexus.io.db.activerecord.Config;
 import nexus.io.db.activerecord.Db;
+import nexus.io.db.activerecord.DbMetadata;
+import nexus.io.db.activerecord.generator.ColumnMeta;
+import nexus.io.db.activerecord.generator.TableMeta;
 import nexus.io.tio.chat.common.utils.ChatErrors;
 
-/**
- * 读取数据源的表和字段。dsId 为空时读取当前服务的数据库，否则读取 def_datasource_config 中的配置。
- * MySQL 使用 information_schema，PostgreSQL 使用 JDBC 元数据
- */
+/** 数据源配置、访问限制以及代码生成器的字段协议。 */
 class GenDbMeta {
   private static final int LOGIN_TIMEOUT_SECONDS = 5;
   private static final Pattern URL = Pattern.compile("^jdbc:(mysql|mariadb|postgresql):.*");
@@ -30,64 +26,24 @@ class GenDbMeta {
       "(?i).*(allowLoadLocalInfile|autoDeserialize|allowUrlInLocalInfile|queryInterceptors|socketFactory|sslfactory|loggerFile|authenticationPluginClassName).*");
 
   List<Kv> tables(Long dsId) {
-    try (Connection connection = open(dsId)) {
-      return isMysql(connection) ? mysqlTables(connection) : jdbcTables(connection);
-    } catch (SQLException e) {
-      throw ChatErrors.of("读取数据源失败：" + e.getMessage());
-    }
-  }
-
-  private List<Kv> mysqlTables(Connection connection) throws SQLException {
-    String sql = """
-        select table_name, table_comment from information_schema.tables
-        where table_schema=database() and table_type='BASE TABLE' order by table_name
-        """;
-    try (PreparedStatement statement = connection.prepareStatement(sql); ResultSet rs = statement.executeQuery()) {
-      List<Kv> result = new ArrayList<>();
-      while (rs.next()) {
-        result.add(Kv.by("name", rs.getString(1)).set("comment", rs.getString(2)));
-      }
-      return result;
-    }
-  }
-
-  private List<Kv> jdbcTables(Connection connection) throws SQLException {
     List<Kv> result = new ArrayList<>();
-    try (ResultSet rs = connection.getMetaData().getTables(connection.getCatalog(), connection.getSchema(), "%", new String[] { "TABLE" })) {
-      while (rs.next()) {
-        result.add(Kv.by("name", rs.getString("TABLE_NAME")).set("comment", rs.getString("REMARKS")));
-      }
+    for (TableMeta table : read(dsId, DbMetadata::tables)) {
+      result.add(Kv.by("name", table.name).set("comment", table.remarks));
     }
     return result;
   }
 
   Kv table(Long dsId, String name) {
-    try (Connection connection = open(dsId)) {
-      if (!isMysql(connection)) {
-        return jdbcTable(connection, name);
-      }
-      String sql = """
-          select table_comment from information_schema.tables where table_schema=database() and table_name=?
-          """;
-      try (PreparedStatement statement = connection.prepareStatement(sql)) {
-        statement.setString(1, name);
-        try (ResultSet rs = statement.executeQuery()) {
-          ChatErrors.require(rs.next(), "表不存在：" + name);
-          return Kv.by("name", name).set("comment", rs.getString(1)).set("columns", mysqlColumns(connection, name));
-        }
-      }
-    } catch (SQLException e) {
-      throw ChatErrors.of("读取数据源失败：" + e.getMessage());
+    TableMeta table = read(dsId, connection -> DbMetadata.table(connection, name));
+    ChatErrors.require(table != null, "表不存在：" + name);
+    List<Kv> columns = new ArrayList<>();
+    for (ColumnMeta column : table.columnMetas) {
+      columns.add(Kv.by("name", column.name).set("columnType", column.type).set("dataType", column.dataType)
+          .set("comment", column.remarks).set("nullable", "YES".equals(column.isNullable))
+          .set("pk", "YES".equals(column.isPrimaryKey)).set("autoIncrement", column.isAutoIncrement)
+          .set("columnDef", column.defaultValue).set("size", column.size));
     }
-  }
-
-  private Kv jdbcTable(Connection connection, String name) throws SQLException {
-    for (Kv table : jdbcTables(connection)) {
-      if (name.equals(table.getStr("name"))) {
-        return table.set("columns", jdbcColumns(connection, name));
-      }
-    }
-    throw ChatErrors.of("表不存在：" + name);
+    return Kv.by("name", table.name).set("comment", table.remarks).set("columns", columns);
   }
 
   @SuppressWarnings("unchecked")
@@ -95,51 +51,27 @@ class GenDbMeta {
     return (List<Kv>) table(dsId, tableName).get("columns");
   }
 
-  private List<Kv> mysqlColumns(Connection connection, String tableName) throws SQLException {
-    String sql = """
-        select column_name, column_type, data_type, column_comment, is_nullable, column_key, extra, column_default,
-          coalesce(character_maximum_length, numeric_precision, datetime_precision) size_
-        from information_schema.columns
-        where table_schema=database() and table_name=? order by ordinal_position
-        """;
-    try (PreparedStatement statement = connection.prepareStatement(sql)) {
-      statement.setString(1, tableName);
-      try (ResultSet rs = statement.executeQuery()) {
-        List<Kv> result = new ArrayList<>();
-        while (rs.next()) {
-          result.add(Kv.by("name", rs.getString(1)).set("columnType", rs.getString(2)).set("dataType", rs.getString(3))
-              .set("comment", rs.getString(4)).set("nullable", "YES".equals(rs.getString(5)))
-              .set("pk", "PRI".equals(rs.getString(6)))
-              .set("autoIncrement", rs.getString(7) != null && rs.getString(7).contains("auto_increment"))
-              .set("columnDef", rs.getString(8)).set("size", rs.getObject(9)));
-        }
-        return result;
-      }
-    }
+  private interface Reader<T> {
+    T read(Connection connection) throws SQLException;
   }
 
-  private List<Kv> jdbcColumns(Connection connection, String tableName) throws SQLException {
-    DatabaseMetaData metaData = connection.getMetaData();
-    String catalog = connection.getCatalog();
-    String schema = connection.getSchema();
-    Set<String> primaryKeys = new HashSet<>();
-    try (ResultSet rs = metaData.getPrimaryKeys(catalog, schema, tableName)) {
-      while (rs.next()) {
-        primaryKeys.add(rs.getString("COLUMN_NAME"));
+  private <T> T read(Long dsId, Reader<T> reader) {
+    try {
+      if (dsId == null || dsId == 0) {
+        Config config = Db.use().getConfig();
+        Connection connection = config.getConnection();
+        try {
+          return reader.read(connection);
+        } finally {
+          config.close(connection);
+        }
       }
-    }
-    List<Kv> result = new ArrayList<>();
-    try (ResultSet rs = metaData.getColumns(catalog, schema, tableName, "%")) {
-      while (rs.next()) {
-        String name = rs.getString("COLUMN_NAME");
-        String type = rs.getString("TYPE_NAME");
-        result.add(Kv.by("name", name).set("columnType", type).set("dataType", rs.getString("TYPE_NAME")).set("comment", rs.getString("REMARKS"))
-            .set("nullable", "YES".equals(rs.getString("IS_NULLABLE"))).set("pk", primaryKeys.contains(name))
-            .set("autoIncrement", "YES".equals(rs.getString("IS_AUTOINCREMENT"))).set("columnDef", rs.getString("COLUMN_DEF"))
-            .set("size", rs.getInt("COLUMN_SIZE")));
+      try (Connection connection = open(dsId)) {
+        return reader.read(connection);
       }
+    } catch (SQLException e) {
+      throw ChatErrors.of("读取数据源失败：" + e.getMessage());
     }
-    return result;
   }
 
   /** 把其他数据库的类型名换成 GenColumns 使用的类型名 */
@@ -174,15 +106,7 @@ class GenDbMeta {
     return name.substring(0, name.indexOf(':') < 0 ? name.length() : name.indexOf(':'));
   }
 
-  private boolean isMysql(Connection connection) throws SQLException {
-    String product = connection.getMetaData().getDatabaseProductName().toLowerCase(Locale.ROOT);
-    return product.contains("mysql") || product.contains("mariadb");
-  }
-
   private Connection open(Long dsId) throws SQLException {
-    if (dsId == null || dsId == 0) {
-      return Db.use().getConfig().getConnection();
-    }
     Kv config = Db.findFirstMap("select * from def_datasource_config where id=? and is_del=0", dsId);
     ChatErrors.require(config != null, "数据源不存在");
     String url = config.getStr("url");

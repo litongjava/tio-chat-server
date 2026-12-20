@@ -1,19 +1,11 @@
 package nexus.io.tio.chat.generator.service;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.StringWriter;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipOutputStream;
+import java.util.List;
 
-import freemarker.template.Configuration;
-import freemarker.template.TemplateException;
+import nexus.io.tio.boot.generator.GeneratedFile;
+import nexus.io.tio.boot.generator.ProjectGenerator;
 import nexus.io.tio.chat.generator.model.ProjectGenerateReq;
 import nexus.io.tio.chat.common.utils.ChatErrors;
 import nexus.io.tio.utils.environment.EnvUtils;
@@ -22,14 +14,7 @@ import nexus.io.tio.utils.environment.EnvUtils;
  * 生成一个可以直接运行的 tio-boot 服务项目；类型 CLOUD 的项目启动后注册到 Nacos
  */
 public class GenProjectService {
-  private static final Configuration CONFIG = new Configuration(Configuration.VERSION_2_3_31);
-  private static final String ROOT = "/templates/project/";
-
-  static {
-    CONFIG.setDefaultEncoding(StandardCharsets.UTF_8.name());
-    CONFIG.setClassForTemplateLoading(GenProjectService.class, "/");
-    CONFIG.setNumberFormat("computer");
-  }
+  private static final ProjectGenerator GENERATOR = new ProjectGenerator();
 
   public ProjectGenerateReq getDef() {
     ProjectGenerateReq def = new ProjectGenerateReq();
@@ -50,12 +35,9 @@ public class GenProjectService {
   public boolean generate(ProjectGenerateReq req) {
     GenCodeService.requireDev();
     ChatErrors.require(req.getOutputDir() != null && !req.getOutputDir().isEmpty(), "请填写输出路径");
-    Map<String, String> files = files(req);
     try {
-      for (Map.Entry<String, String> file : files.entrySet()) {
-        Path target = Path.of(req.getOutputDir()).resolve(file.getKey());
-        Files.createDirectories(target.getParent());
-        Files.writeString(target, file.getValue());
+      for (GeneratedFile file : files(req)) {
+        file.write(Path.of(req.getOutputDir()), GeneratedFile.Policy.OVERRIDE);
       }
     } catch (IOException e) {
       throw ChatErrors.of("写入项目失败：" + e.getMessage());
@@ -64,20 +46,14 @@ public class GenProjectService {
   }
 
   public byte[] download(ProjectGenerateReq req) {
-    ByteArrayOutputStream out = new ByteArrayOutputStream();
-    try (ZipOutputStream zip = new ZipOutputStream(out, StandardCharsets.UTF_8)) {
-      for (Map.Entry<String, String> file : files(req).entrySet()) {
-        zip.putNextEntry(new ZipEntry(file.getKey()));
-        zip.write(file.getValue().getBytes(StandardCharsets.UTF_8));
-        zip.closeEntry();
-      }
+    try {
+      return GeneratedFile.zip(files(req));
     } catch (IOException e) {
       throw ChatErrors.of("打包失败：" + e.getMessage());
     }
-    return out.toByteArray();
   }
 
-  private Map<String, String> files(ProjectGenerateReq req) {
+  private List<GeneratedFile> files(ProjectGenerateReq req) {
     require(req.getAuthor(), "请填写作者");
     require(req.getProjectPrefix(), "请填写项目前缀");
     require(req.getServiceName(), "请填写服务名");
@@ -91,54 +67,40 @@ public class GenProjectService {
     ChatErrors.require(req.getModuleName().matches("[a-z][a-z0-9_]*"), "模块名只能包含小写字母、数字和下划线");
     ChatErrors.require(req.getParent().matches("[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*"), "基础包不合法");
 
-    String artifact = req.getProjectPrefix() + "-" + req.getServiceName();
-    String base = req.getParent() + "." + req.getModuleName();
-    String appName = GenColumns.capitalize(GenColumns.javaField(req.getServiceName().replace('-', '_')));
-    Map<String, Object> model = new HashMap<>();
-    model.put("groupId", req.getGroupId());
-    model.put("artifactId", artifact);
-    model.put("version", req.getVersion());
-    model.put("description", req.getDescription());
-    model.put("author", req.getAuthor());
-    model.put("basePackage", base);
-    model.put("appName", appName);
-    model.put("cloud", !"BOOT".equals(req.getType()));
-    model.put("serverPort", req.getServerPort());
-    String applicationName = req.getApplicationName();
-    model.put("applicationName", applicationName == null || applicationName.isEmpty() ? artifact : applicationName);
-    model.put("tioBootVersion", EnvUtils.get("generator.tio-boot-version", "2.1.9"));
-    model.put("tioCloudVersion", EnvUtils.get("generator.tio-cloud-version", "1.0.0"));
-    model.put("javaDbVersion", EnvUtils.get("generator.java-db-version", "1.6.2"));
-    model.put("jedisVersion", EnvUtils.get("generator.jedis-version", "4.3.1"));
-    model.put("seata", Boolean.TRUE.equals(req.getSeata()));
-    model.put("seataVersion", EnvUtils.get("generator.seata-version", "2.0.0"));
-    model.put("jfinalAopVersion", EnvUtils.get("generator.jfinal-aop-version", JFINAL_AOP_VERSION));
-
-    String src = artifact + "/src/main/java/" + base.replace('.', '/') + "/";
-    Map<String, String> files = new LinkedHashMap<>();
-    files.put(artifact + "/pom.xml", render("pom.xml.ftl", model));
-    files.put(src + appName + "App.java", render("App.java.ftl", model));
-    files.put(src + "config/" + appName + "Config.java", render("Config.java.ftl", model));
-    files.put(src + "handler/HealthHandler.java", render("HealthHandler.java.ftl", model));
-    files.put(artifact + "/src/main/resources/app.properties", render("app.properties.ftl", model));
-    Map<String, String> safe = new LinkedHashMap<>();
-    files.forEach((path, code) -> safe.put(GenCodeService.safePath(path), code));
-    return safe;
+    ProjectGenerator.Options options = new ProjectGenerator.Options();
+    options.projectPrefix = req.getProjectPrefix();
+    options.serviceName = req.getServiceName();
+    options.moduleName = req.getModuleName();
+    options.parent = req.getParent();
+    options.groupId = req.getGroupId();
+    options.version = req.getVersion();
+    options.description = req.getDescription();
+    options.author = req.getAuthor();
+    options.cloud = !"BOOT".equals(req.getType());
+    options.serverPort = req.getServerPort();
+    options.applicationName = req.getApplicationName();
+    options.seata = Boolean.TRUE.equals(req.getSeata());
+    // 未显式指定的框架版本由 nexus-bom:1.0.0 管理（java-db 1.6.3）。
+    for (String key : List.of("tio-boot", "tio-cloud", "java-db", "jedis", "seata", "jfinal-aop", "tio-boot-db", "tio-boot-redis", "java-model", "tio-utils")) {
+      String version = EnvUtils.get("generator." + key + "-version");
+      if (version != null && !version.isBlank()) {
+        String artifact = switch (key) {
+        case "tio-cloud" -> "tio-cloud-nacos";
+        case "seata" -> "seata-all";
+        default -> key;
+        };
+        options.versions.put(artifact, version);
+      }
+    }
+    try {
+      return GENERATOR.files(options);
+    } catch (IOException | IllegalArgumentException e) {
+      throw ChatErrors.of("生成项目失败：" + e.getMessage());
+    }
   }
 
   private void require(String value, String message) {
     ChatErrors.require(value != null && !value.isEmpty(), message);
   }
 
-  private String render(String name, Map<String, Object> model) {
-    try {
-      StringWriter writer = new StringWriter();
-      CONFIG.getTemplate(ROOT + name).process(model, writer);
-      return writer.toString();
-    } catch (IOException | TemplateException e) {
-      throw ChatErrors.of("生成项目失败：" + e.getMessage());
-    }
-  }
-
-  private static final String JFINAL_AOP_VERSION = "1.4.0";
 }

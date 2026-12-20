@@ -19,6 +19,10 @@
       <groupId>nexus.io</groupId>
       <artifactId>tio-chat-common</artifactId>
     </dependency>
+    <dependency>
+      <groupId>nexus.io</groupId>
+      <artifactId>tio-boot-oauth</artifactId>
+    </dependency>
   </dependencies>
 
   <build>

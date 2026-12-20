@@ -1,5 +1,6 @@
 package nexus.io.tio.chat.base.service.msg;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -7,6 +8,7 @@ import com.jfinal.kit.Kv;
 
 import lombok.AllArgsConstructor;
 import lombok.Getter;
+import nexus.io.tio.boot.extension.sms.SmsMessage;
 
 /**
  * 一次发送需要的全部数据：消息、模板、接收人和接口配置
@@ -27,6 +29,15 @@ public class MsgParam {
   public String property(String key, String defaultValue) {
     String value = properties.get(key);
     return value == null || value.isEmpty() ? defaultValue : value;
+  }
+
+  SmsMessage smsMessage() {
+    List<String> phones = new ArrayList<>();
+    for (Kv recipient : recipients) {
+      phones.add(recipient.getStr("recipient"));
+    }
+    return new SmsMessage(msg.getStr("id"), template.getStr("sign"), template.getStr("template_code"), phones,
+        MsgTemplates.params(msg.getStr("param")));
   }
 
   public String phoneNumbers() {

@@ -2,10 +2,9 @@ package nexus.io.tio.chat.base.service.msg;
 
 import java.util.Map;
 
-import org.apache.commons.mail.EmailException;
-import org.apache.commons.mail.HtmlEmail;
-
 import com.jfinal.kit.Kv;
+
+import nexus.io.tio.boot.extension.mail.HtmlMail;
 
 /**
  * 邮件（SMTP）：配置项 hostName、smtpPort、ssl、username、password、fromName、fromEmail、charset
@@ -20,41 +19,10 @@ public class MailMsgStrategy implements MsgStrategy {
     Map<String, Object> values = MsgTemplates.values(param);
     String title = MsgTemplates.render(param.getTemplate().getStr("title"), values);
     String content = MsgTemplates.render(param.getTemplate().getStr("content"), values);
-    String messageId = build(param, title, content).send();
-    return new MsgResult(true, title, content, messageId);
-  }
-
-  private HtmlEmail build(MsgParam param, String title, String content) throws EmailException {
-    HtmlEmail email = new HtmlEmail();
-    email.setHostName(param.property("hostName", null));
-    String port = param.property("smtpPort", null);
-    if ("true".equalsIgnoreCase(param.property("ssl", "false"))) {
-      email.setSSLOnConnect(true);
-      if (port != null) {
-        email.setSslSmtpPort(port);
-      }
-    } else if (port != null) {
-      email.setSmtpPort(Integer.parseInt(port));
-    }
-    String username = param.property("username", null);
-    if (username != null) {
-      email.setAuthentication(username, param.property("password", ""));
-    }
-    email.setCharset(param.property("charset", "UTF-8"));
-    String fromEmail = param.property("fromEmail", null);
-    if (fromEmail != null) {
-      email.setFrom(fromEmail, param.property("fromName", fromEmail));
-    }
+    HtmlMail mail = new HtmlMail(param::property);
     for (Kv recipient : param.getRecipients()) {
-      String name = recipient.getStr("ext");
-      if (name == null || name.isEmpty()) {
-        email.addTo(recipient.getStr("recipient"));
-      } else {
-        email.addTo(recipient.getStr("recipient"), name);
-      }
+      mail.addTo(recipient.getStr("recipient"), recipient.getStr("ext"));
     }
-    email.setSubject(title);
-    email.setHtmlMsg(content);
-    return email;
+    return new MsgResult(true, title, content, mail.send(title, content));
   }
 }

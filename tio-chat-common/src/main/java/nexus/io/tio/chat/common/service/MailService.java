@@ -6,7 +6,7 @@ import com.jfinal.kit.Kv;
 
 import lombok.extern.slf4j.Slf4j;
 import nexus.io.db.activerecord.Db;
-import nexus.io.tio.utils.email.EMailUtils;
+import nexus.io.tio.boot.extension.mail.SslMail;
 import nexus.io.tio.utils.environment.EnvUtils;
 
 /**
@@ -25,7 +25,9 @@ public class MailService {
       return false;
     }
     try {
-      EMailUtils.send(to, title, content);
+      SslMail mail = new SslMail(EnvUtils.get("mail.host"), EnvUtils.get("mail.protocol"),
+          EnvUtils.getInt("mail.smpt.port"), EnvUtils.get("mail.user"), EnvUtils.get("mail.password"), EnvUtils.get("mail.from"));
+      mail.send(to, title, content, false);
       return true;
     } catch (Exception e) {
       log.error("send email failed: {}", to, e);

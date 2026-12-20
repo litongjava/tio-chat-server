@@ -1,25 +1,20 @@
 package nexus.io.tio.chat.common.facade;
 
+import nexus.io.tio.cloud.rpc.RpcRegistry;
+
 /**
  * 跨服务能力的入口。各服务启动时登记本服务的本地实现；未登记的能力由远程实现提供，
  * 因此所有模块打包成一个服务时走本地调用，分服务部署时走服务间调用。
  */
 public class Facades {
-  private static volatile BaseFacade base;
-  private static volatile ImFacade im;
+  private static final RpcRegistry SERVICES = new RpcRegistry();
 
   public static BaseFacade base() {
-    if (base == null) {
-      throw new IllegalStateException("BaseFacade is not available");
-    }
-    return base;
+    return SERVICES.get(BaseFacade.class);
   }
 
   public static ImFacade im() {
-    if (im == null) {
-      throw new IllegalStateException("ImFacade is not available");
-    }
-    return im;
+    return SERVICES.get(ImFacade.class);
   }
 
   public static final String BASE_SERVICE = "luohuo-base-server";
@@ -31,19 +26,15 @@ public class Facades {
    * 本进程没有登记本地实现的能力，改为按服务名远程调用
    */
   public static synchronized void useRemoteForMissing() {
-    if (base == null) {
-      base = FacadeClient.create(BaseFacade.class, BASE_SERVICE, BASE_PATH);
-    }
-    if (im == null) {
-      im = FacadeClient.create(ImFacade.class, IM_SERVICE, IM_PATH);
-    }
+    SERVICES.remoteIfMissing(BaseFacade.class, () -> FacadeClient.create(BaseFacade.class, BASE_SERVICE, BASE_PATH));
+    SERVICES.remoteIfMissing(ImFacade.class, () -> FacadeClient.create(ImFacade.class, IM_SERVICE, IM_PATH));
   }
 
   public static void setBase(BaseFacade facade) {
-    base = facade;
+    SERVICES.register(BaseFacade.class, facade);
   }
 
   public static void setIm(ImFacade facade) {
-    im = facade;
+    SERVICES.register(ImFacade.class, facade);
   }
 }

@@ -1,5 +1,6 @@
 package nexus.io.tio.chat.common.config.route;
 
+import nexus.io.table.crud.CrudRoutes;
 import nexus.io.tio.chat.common.handler.base.crud.CrudCacheHandler;
 import nexus.io.tio.chat.common.handler.base.crud.CrudCopyHandler;
 import nexus.io.tio.chat.common.handler.base.crud.CrudDeleteHandler;
@@ -20,25 +21,18 @@ import nexus.io.tio.http.server.router.HttpRequestRouter;
 public class CrudRouteRegistrar {
 
   public void register(HttpRequestRouter r, String prefix, CrudDef def) {
-    String p = prefix + def.getPath();
-    r.post(p, new CrudSaveHandler(def)::handle);
-    r.post(p + "/copy", new CrudCopyHandler(def)::handle);
-    r.put(p, new CrudUpdateHandler(def)::handle);
-    r.delete(p, new CrudDeleteHandler(def)::handle);
-    r.get(p + "/detail", new CrudDetailHandler(def)::handle);
-    r.post(p + "/query", new CrudQueryHandler(def)::handle);
-    r.post(p + "/findByIds", new CrudFindByIdsHandler(def)::handle);
-    r.post(p + "/page", new CrudPageHandler(def)::handle);
-    if (def.isCache()) {
-      CrudCacheHandler cacheHandler = new CrudCacheHandler();
-      r.post(p + "/refreshCache", cacheHandler::handle);
-      r.post(p + "/clearCache", cacheHandler::handle);
-    }
-    if (def.isExcel()) {
-      r.post(p + "/export", new CrudExportHandler(def)::handle);
-    }
-    if (!def.isCustomGet()) {
-      r.get(p + "/{id:[0-9]+}", new CrudGetHandler(def)::handle);
-    }
+    CrudRoutes.register(r, prefix, def, action -> switch (action) {
+    case SAVE -> new CrudSaveHandler(def)::handle;
+    case COPY -> new CrudCopyHandler(def)::handle;
+    case UPDATE -> new CrudUpdateHandler(def)::handle;
+    case DELETE -> new CrudDeleteHandler(def)::handle;
+    case DETAIL -> new CrudDetailHandler(def)::handle;
+    case QUERY -> new CrudQueryHandler(def)::handle;
+    case FIND_BY_IDS -> new CrudFindByIdsHandler(def)::handle;
+    case PAGE -> new CrudPageHandler(def)::handle;
+    case CACHE -> new CrudCacheHandler()::handle;
+    case EXPORT -> new CrudExportHandler(def)::handle;
+    case GET -> new CrudGetHandler(def)::handle;
+    });
   }
 }

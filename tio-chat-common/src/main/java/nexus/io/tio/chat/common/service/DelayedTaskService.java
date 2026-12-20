@@ -1,6 +1,5 @@
 package nexus.io.tio.chat.common.service;
 
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
@@ -11,17 +10,19 @@ import java.util.function.Consumer;
 import lombok.extern.slf4j.Slf4j;
 import nexus.io.hook.HookCan;
 import nexus.io.redis.Redis;
+import nexus.io.redis.RedisDelayQueue;
 import nexus.io.tio.utils.thread.TioThreadUtils;
 
 /**
- * Redis 上的延时任务：任务保存在 Redis 中，进程重启不会丢失；多个实例同时轮询时，
- * ZREM 成功的实例才执行，同一任务只执行一次。同一个 key 再次安排会替换原来的任务。
+ * 相同 key 再次安排会覆盖旧任务。失败或租约到期后可再次领取，处理器需支持重复执行。
  */
 @Slf4j
 public class DelayedTaskService {
   private static final String QUEUE = "chat:delayed:queue:";
   private static final String PAYLOAD = "chat:delayed:payload:";
   private static final long POLL_MILLIS = 500;
+  private static final long LEASE_MILLIS = 60000;
+  private static final long RETRY_MILLIS = 10000;
   private static final int BATCH = 100;
 
   private final Map<String, Consumer<String>> handlers = new ConcurrentHashMap<>();
@@ -42,18 +43,15 @@ public class DelayedTaskService {
   }
 
   public void schedule(String type, String key, String payload, long delayMillis) {
-    double due = System.currentTimeMillis() + delayMillis;
-    Redis.call(jedis -> {
-      jedis.hset(PAYLOAD + type, key, payload);
-      return jedis.zadd(QUEUE + type, due, key);
-    });
+    queue(type).schedule(key, payload, delayMillis);
   }
 
   public void cancel(String type, String key) {
-    Redis.call(jedis -> {
-      jedis.zrem(QUEUE + type, key);
-      return jedis.hdel(PAYLOAD + type, key);
-    });
+    queue(type).cancel(key);
+  }
+
+  private RedisDelayQueue queue(String type) {
+    return new RedisDelayQueue(Redis.use(), QUEUE + type, PAYLOAD + type);
   }
 
   private void poll() {
@@ -67,27 +65,17 @@ public class DelayedTaskService {
   }
 
   private void pollType(String type, Consumer<String> handler) {
-    double now = System.currentTimeMillis();
-    List<String> keys = Redis.call(jedis -> List.copyOf(jedis.zrangeByScore(QUEUE + type, 0, now, 0, BATCH)));
-    for (String key : keys) {
-      Long claimed = Redis.call(jedis -> jedis.zrem(QUEUE + type, key));
-      if (claimed == null || claimed == 0) {
-        continue;
-      }
-      String payload = Redis.call(jedis -> {
-        String value = jedis.hget(PAYLOAD + type, key);
-        jedis.hdel(PAYLOAD + type, key);
-        return value;
+    RedisDelayQueue queue = queue(type);
+    for (RedisDelayQueue.Task task : queue.claimDue(BATCH, LEASE_MILLIS)) {
+      TioThreadUtils.submit(() -> {
+        try {
+          handler.accept(task.getPayload());
+          queue.ack(task);
+        } catch (Exception e) {
+          log.error("delayed task of {} failed: {}", type, task.getKey(), e);
+          queue.retry(task, RETRY_MILLIS);
+        }
       });
-      TioThreadUtils.submit(() -> run(type, handler, payload));
-    }
-  }
-
-  private void run(String type, Consumer<String> handler, String payload) {
-    try {
-      handler.accept(payload);
-    } catch (Exception e) {
-      log.error("delayed task of {} failed: {}", type, payload, e);
     }
   }
 }

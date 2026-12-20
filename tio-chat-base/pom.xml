@@ -30,9 +30,12 @@
       <version>2.3.31</version>
     </dependency>
     <dependency>
-      <groupId>org.apache.commons</groupId>
-      <artifactId>commons-email</artifactId>
-      <version>1.5</version>
+      <groupId>nexus.io</groupId>
+      <artifactId>tio-boot-template</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>nexus.io</groupId>
+      <artifactId>tio-boot-sms</artifactId>
     </dependency>
     <dependency>
       <groupId>com.aliyun</groupId>
@@ -43,6 +46,23 @@
       <groupId>com.tencentcloudapi</groupId>
       <artifactId>tencentcloud-sdk-java</artifactId>
       <version>3.1.1520</version>
+      <!-- java-openai already supplies OkHttp 5 (okhttp-jvm). Shading the SDK's
+           OkHttp 3 alongside it also mixes two incompatible versions of Okio. -->
+      <exclusions>
+        <exclusion>
+          <groupId>com.squareup.okhttp3</groupId>
+          <artifactId>okhttp</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>com.squareup.okhttp3</groupId>
+          <artifactId>logging-interceptor</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
+      <groupId>com.squareup.okhttp3</groupId>
+      <artifactId>logging-interceptor</artifactId>
+      <version>5.4.0</version>
     </dependency>
     <dependency>
       <groupId>com.baidubce</groupId>

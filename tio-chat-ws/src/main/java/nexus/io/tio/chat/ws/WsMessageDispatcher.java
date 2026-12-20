@@ -1,7 +1,6 @@
 package nexus.io.tio.chat.ws;
 
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 import com.jfinal.kit.Kv;
 
@@ -9,6 +8,7 @@ import lombok.extern.slf4j.Slf4j;
 import nexus.io.tio.chat.common.context.LoginSession;
 import nexus.io.tio.core.ChannelContext;
 import nexus.io.tio.utils.json.JsonUtils;
+import nexus.io.tio.websocket.server.handler.WsMessageRouter;
 
 /**
  * 按 type 分发上行消息：2 心跳，4~14 音视频信令，15 ACK，16 已读
@@ -16,13 +16,14 @@ import nexus.io.tio.utils.json.JsonUtils;
 @Slf4j
 public class WsMessageDispatcher {
   public static final int HEARTBEAT = 2;
-  private static final Map<Integer, WsMessageProcessor> PROCESSORS = new ConcurrentHashMap<>();
+  private static final WsMessageRouter<LoginSession, Kv> ROUTER = new WsMessageRouter<>();
 
   public static void register(int type, WsMessageProcessor processor) {
-    PROCESSORS.put(type, processor);
+    if (type != HEARTBEAT) {
+      ROUTER.register(type, processor::process);
+    }
   }
 
-  @SuppressWarnings("unchecked")
   public void dispatch(ChannelContext channelContext, LoginSession session, String text) {
     Kv frame;
     try {
@@ -34,21 +35,15 @@ public class WsMessageDispatcher {
     if (frame == null || frame.get("type") == null) {
       return;
     }
-    int type;
-    try {
-      type = Integer.parseInt(frame.get("type").toString());
-    } catch (NumberFormatException e) {
-      return;
-    }
-    if (type == HEARTBEAT) {
-      return;
-    }
-    WsMessageProcessor processor = PROCESSORS.get(type);
-    if (processor == null) {
+    Object type = frame.get("type");
+    if (!ROUTER.dispatch(type, channelContext, session, () -> parseData(frame.get("data")))
+        && !Integer.toString(HEARTBEAT).equals(type.toString())) {
       log.debug("no processor for ws type {}", type);
-      return;
     }
-    Object raw = frame.get("data");
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Kv parseData(Object raw) {
     Kv data = Kv.create();
     if (raw instanceof Map) {
       data.set((Map<Object, Object>) raw);
@@ -58,6 +53,6 @@ public class WsMessageDispatcher {
         data = parsed;
       }
     }
-    processor.process(channelContext, session, data);
+    return data;
   }
 }

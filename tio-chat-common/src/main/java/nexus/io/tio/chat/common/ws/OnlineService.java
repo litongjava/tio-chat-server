@@ -13,7 +13,6 @@ import nexus.io.tio.chat.common.consts.RedisKeys;
 import nexus.io.tio.chat.common.consts.WsRespType;
 import nexus.io.tio.chat.common.model.ws.WsBaseResp;
 import nexus.io.tio.chat.common.model.ws.WsOnlineNotify;
-import redis.clients.jedis.Response;
 
 /**
  * 在线状态：设备级 zset、用户级 zset 以及群在线成员 set
@@ -86,22 +85,13 @@ public class OnlineService {
       return result;
     }
     List<Long> members = new ArrayList<>(uids);
-    return Redis.call(jedis -> {
-      // Keep a single round trip without requiring ZMSCORE.
-      try (var pipeline = jedis.pipelined()) {
-        List<Response<Double>> scores = new ArrayList<>(members.size());
-        for (Long uid : members) {
-          scores.add(pipeline.zscore(RedisKeys.GLOBAL_USERS_ONLINE, String.valueOf(uid)));
-        }
-        pipeline.sync();
-        for (int i = 0; i < members.size(); i++) {
-          if (scores.get(i).get() != null) {
-            result.add(members.get(i));
-          }
-        }
+    List<Double> scores = Redis.use().zmscoreStr(RedisKeys.GLOBAL_USERS_ONLINE, members.stream().map(String::valueOf).toList());
+    for (int i = 0; i < members.size(); i++) {
+      if (scores.get(i) != null) {
+        result.add(members.get(i));
       }
-      return result;
-    });
+    }
+    return result;
   }
 
   public long onlineCount() {

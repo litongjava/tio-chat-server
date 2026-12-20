@@ -1,26 +1,24 @@
 package nexus.io.tio.chat.ai.service;
 
 import java.io.IOException;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 import com.jfinal.kit.Kv;
 
-import lombok.extern.slf4j.Slf4j;
 import nexus.io.db.activerecord.Db;
+import nexus.io.openai.chat.ChatResponseUsage;
+import nexus.io.openai.client.ChatStreamHandler;
 import nexus.io.openai.client.OpenAiClient;
 import nexus.io.tio.chat.common.utils.ChatErrors;
 import nexus.io.tio.chat.common.utils.Values;
 import nexus.io.tio.utils.json.JsonUtils;
 import okhttp3.Response;
 import okhttp3.sse.EventSource;
-import okhttp3.sse.EventSourceListener;
 
 /**
  * 调用 OpenAI 兼容的对话接口，模型与密钥来自 ai_model、ai_api_key
  */
-@Slf4j
 public class AiLlmService {
   private static final String DEEPSEEK = "DeepSeek";
   private static final String OPENAI = "OpenAI";
@@ -113,84 +111,33 @@ public class AiLlmService {
    * 流式调用：reasoning 为 false 时丢弃推理内容
    */
   public EventSource stream(Kv target, List<Map<String, Object>> messages, boolean reasoning, StreamHandler handler) {
-    EventSourceListener listener = new EventSourceListener() {
-      private boolean finished;
+    ChatStreamHandler listener = new ChatStreamHandler() {
+      public boolean onDelta(String content, String reasoningContent) {
+        if (!reasoning && content.isEmpty()) {
+          return true;
+        }
+        return handler.onDelta(content, reasoning ? reasoningContent : null);
+      }
 
-      @Override
-      @SuppressWarnings("unchecked")
-      public void onEvent(EventSource eventSource, String id, String type, String data) {
-        if (finished) {
-          return;
-        }
-        if ("[DONE]".equals(data)) {
-          finish();
-          return;
-        }
-        Map<String, Object> json;
-        try {
-          json = JsonUtils.parseToMap(data, String.class, Object.class);
-        } catch (Exception e) {
-          log.warn("parse stream chunk failed: {}", data);
-          return;
-        }
-        Integer tokens = totalTokens(json.get("usage"));
-        if (tokens != null) {
-          handler.onUsage(tokens);
-        }
-        List<Object> choices = (List<Object>) json.get("choices");
-        if (choices == null || choices.isEmpty()) {
-          return;
-        }
-        Map<String, Object> delta = (Map<String, Object>) ((Map<String, Object>) choices.get(0)).get("delta");
-        if (delta == null) {
-          return;
-        }
-        Object content = delta.get("content");
-        Object reasoningContent = reasoning ? delta.get("reasoning_content") : null;
-        String contentText = content == null ? "" : content.toString();
-        String reasoningText = reasoningContent == null ? "" : reasoningContent.toString();
-        if (contentText.isEmpty() && reasoningText.isEmpty()) {
-          return;
-        }
-        if (!handler.onDelta(contentText, reasoningText.isEmpty() ? null : reasoningText)) {
-          finished = true;
-          eventSource.cancel();
-          handler.onCancel();
+      public void onUsage(ChatResponseUsage usage) {
+        if (usage.getTotal_tokens() != null) {
+          handler.onUsage(usage.getTotal_tokens());
         }
       }
 
-      @Override
-      public void onClosed(EventSource eventSource) {
-        finish();
+      public void onComplete() {
+        handler.onComplete();
       }
 
-      @Override
-      public void onFailure(EventSource eventSource, Throwable t, Response response) {
-        if (finished) {
-          return;
-        }
-        finished = true;
-        String message = t == null ? "" : t.getMessage();
-        try {
-          if (response != null && response.body() != null) {
-            message = response.body().string();
-          }
-        } catch (Exception ignored) {
-        }
+      public void onCancel() {
+        handler.onCancel();
+      }
+
+      public void onError(String message) {
         handler.onError("模型调用失败: " + message);
       }
-
-      private void finish() {
-        if (!finished) {
-          finished = true;
-          handler.onComplete();
-        }
-      }
     };
-    // OkHttp 默认请求 gzip，部分平台（如 DeepSeek 的 CDN）会把压缩后的事件流攒批下发，首字延迟数秒；流式请求要求不压缩
-    Map<String, String> headers = new HashMap<>();
-    headers.put("Authorization", "Bearer " + target.getStr("apiKey"));
-    headers.put("Accept-Encoding", "identity");
-    return OpenAiClient.chatCompletions(target.getStr("baseUrl"), headers, body(target, messages, true, reasoning), listener);
+    // 禁用压缩，避免部分 CDN 攒批下发事件流。
+    return OpenAiClient.streamChat(target.getStr("baseUrl"), target.getStr("apiKey"), body(target, messages, true, reasoning), true, listener);
   }
 }

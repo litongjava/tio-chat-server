@@ -3,6 +3,7 @@ package nexus.io.tio.chat.gateway.filter;
 import nexus.io.tio.cloud.gateway.GatewayExchange;
 import nexus.io.tio.cloud.gateway.filter.GatewayFilterChain;
 import nexus.io.tio.cloud.gateway.filter.GlobalFilter;
+import nexus.io.tio.cloud.gateway.filter.TrustedHeaders;
 import nexus.io.tio.chat.gateway.model.GatewaySession;
 import nexus.io.tio.utils.environment.EnvUtils;
 import nexus.io.tio.chat.gateway.service.SessionService;
@@ -30,25 +31,17 @@ public class TokenContextFilter implements GlobalFilter {
 
   @Override
   public HttpResponse filter(GatewayExchange exchange, GatewayFilterChain chain) throws Exception {
-    for (String header : IDENTITY_HEADERS) {
-      exchange.removeRequestHeader(header);
-    }
+    TrustedHeaders.clear(exchange, IDENTITY_HEADERS);
     // 下游服务用它确认请求来自网关，身份请求头才可信；客户端传的值在这里被覆盖
-    exchange.setRequestHeader(INTERNAL_SECRET_HEADER, EnvUtils.get("chat.internal.secret", "tio-chat-internal"));
+    TrustedHeaders.replace(exchange, INTERNAL_SECRET_HEADER, EnvUtils.get("chat.internal.secret", "tio-chat-internal"));
     GatewaySession session = sessionService.find(token(exchange));
     if (session != null) {
-      setHeader(exchange, "userId", session.getUserId());
-      setHeader(exchange, "uid", session.getUid());
-      setHeader(exchange, "tenantId", session.getTenantId());
-      setHeader(exchange, "systemType", session.getSystemType());
+      TrustedHeaders.replace(exchange, "userId", session.getUserId());
+      TrustedHeaders.replace(exchange, "uid", session.getUid());
+      TrustedHeaders.replace(exchange, "tenantId", session.getTenantId());
+      TrustedHeaders.replace(exchange, "systemType", session.getSystemType());
     }
     return chain.filter(exchange);
-  }
-
-  private static void setHeader(GatewayExchange exchange, String name, Object value) {
-    if (value != null) {
-      exchange.setRequestHeader(name, String.valueOf(value));
-    }
   }
 
   private static String token(GatewayExchange exchange) {

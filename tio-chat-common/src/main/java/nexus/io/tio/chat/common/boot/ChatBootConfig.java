@@ -1,7 +1,5 @@
 package nexus.io.tio.chat.common.boot;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.TimeZone;
 
 import nexus.io.tio.boot.module.GenericModule;
@@ -36,11 +34,7 @@ public class ChatBootConfig implements ModuleConfiguration {
 
   @Override
   public void beforeModules(HttpRequestRouter router, GenericModule[] modules) throws Exception {
-    List<String> serviceNames = new ArrayList<>();
-    for (GenericModule module : modules) {
-      serviceNames.add(module.serviceName());
-    }
-    new CloudConfig().config(serviceNames);
+    new CloudConfig().config(modules);
     new JsonConfig().config();
     new DbConfig().config();
     new RedisConfig().config();

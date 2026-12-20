@@ -22,17 +22,14 @@
     <dependency>
       <groupId>nexus.io</groupId>
       <artifactId>tio-cloud-nacos</artifactId>
-      <version>${tio-cloud.version}</version>
     </dependency>
     <dependency>
       <groupId>nexus.io</groupId>
       <artifactId>java-model</artifactId>
-      <version>${java-model.version}</version>
     </dependency>
     <dependency>
       <groupId>nexus.io</groupId>
       <artifactId>jfinal-aop</artifactId>
-      <version>${jfinal-aop.version}</version>
     </dependency>
     <dependency>
       <groupId>redis.clients</groupId>

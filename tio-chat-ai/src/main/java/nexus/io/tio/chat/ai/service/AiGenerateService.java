@@ -7,11 +7,14 @@ import java.util.Map;
 import com.jfinal.kit.Kv;
 
 import nexus.io.db.activerecord.Db;
+import nexus.io.exception.GenerateException;
+import nexus.io.image.UniImageClient;
+import nexus.io.image.UniImageResponse;
 import nexus.io.jfinal.aop.Aop;
 import nexus.io.model.body.RespBodyVo;
+import nexus.io.openai.image.OpenAiImageRequest;
 import nexus.io.tio.chat.common.utils.ChatErrors;
 import nexus.io.tio.chat.common.utils.ChatResp;
-import nexus.io.tio.chat.common.utils.HttpClients;
 import nexus.io.tio.chat.common.utils.SseUtils;
 import nexus.io.tio.chat.common.utils.Values;
 import nexus.io.tio.core.ChannelContext;
@@ -127,12 +130,7 @@ public class AiGenerateService {
     long id = crud().create("ai_image", data, true);
     TioThreadUtils.execute(() -> {
       try {
-        Kv body = Kv.by("model", target.getStr("model")).set("prompt", req.get("prompt")).set("n", 1)
-            .set("size", req.get("width") + "x" + req.get("height"));
-        String resp = HttpClients.post(target.getStr("baseUrl") + "/images/generations", "application/json",
-            JsonUtils.toJsonWithLongAsNumber(body), Map.of("Authorization", "Bearer " + target.getStr("apiKey")));
-        String url = imageUrl(resp);
-        ChatErrors.require(url != null, "生成失败: " + resp);
+        String url = generateImage(target, req);
         Db.update("update ai_image set status=?, pic_url=?, finish_time=now() where id=?", STATUS_SUCCESS, url, id);
       } catch (Exception e) {
         Db.update("update ai_image set status=?, error_message=?, finish_time=now() where id=?", STATUS_FAIL, e.getMessage(), id);
@@ -141,19 +139,22 @@ public class AiGenerateService {
     return id;
   }
 
-  @SuppressWarnings("unchecked")
-  private String imageUrl(String resp) {
-    Map<String, Object> json = JsonUtils.parseToMap(resp, String.class, Object.class);
-    if (json.get("data") instanceof List && !((List<Object>) json.get("data")).isEmpty()) {
-      Map<String, Object> first = (Map<String, Object>) ((List<Object>) json.get("data")).get(0);
-      Object url = first.get("url");
-      if (url != null) {
-        return url.toString();
-      }
-      Object b64 = first.get("b64_json");
-      return b64 == null ? null : "data:image/png;base64," + b64;
+  private String generateImage(Kv target, Map<String, Object> req) {
+    OpenAiImageRequest request = new OpenAiImageRequest(target.getStr("model"), (String) req.get("prompt"),
+        req.get("width") + "x" + req.get("height"));
+    UniImageResponse response;
+    try {
+      response = UniImageClient.generateImage(target.getStr("baseUrl"), target.getStr("apiKey"), request);
+    } catch (GenerateException e) {
+      throw ChatErrors.of("生成失败: " + e.getResponseBody());
+    } catch (RuntimeException e) {
+      throw ChatErrors.of("请求失败: " + e.getMessage());
     }
-    return null;
+    if (response.getImageUrl() != null) {
+      return response.getImageUrl();
+    }
+    ChatErrors.require(response.getB64Data() != null, "生成失败: " + response.getRawResponse());
+    return "data:image/png;base64," + response.getB64Data();
   }
 
   /**

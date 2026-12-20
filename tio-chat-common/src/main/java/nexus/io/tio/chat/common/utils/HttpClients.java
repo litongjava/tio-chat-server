@@ -1,15 +1,13 @@
 package nexus.io.tio.chat.common.utils;
 
 import java.io.IOException;
-import java.net.InetAddress;
+import java.net.Proxy;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.Arrays;
-import java.util.List;
 import java.util.Map;
 
 import okhttp3.OkHttpClient;
@@ -29,11 +27,7 @@ public class HttpClients {
    * 域名不能在校验之后再解析成内网地址
    */
   private static final OkHttpClient PUBLIC_CLIENT = new OkHttpClient.Builder().connectTimeout(Duration.ofSeconds(5)).readTimeout(Duration.ofSeconds(15))
-      .followRedirects(false).followSslRedirects(false).dns(hostname -> {
-        List<InetAddress> addresses = Arrays.asList(InetAddress.getAllByName(hostname));
-        PublicUrls.requirePublic(addresses);
-        return addresses;
-      }).build();
+      .followRedirects(false).followSslRedirects(false).proxy(Proxy.NO_PROXY).dns(PublicUrls::resolve).build();
 
   /** 下载用户提交的地址：只允许公网地址 */
   public static String getPublic(String url) {
