@@ -503,10 +503,15 @@ public class GroupService {
     if (group == null || !hasPower(role(uid, group.getLong("id")))) {
       return false;
     }
+    ChatErrors.require(name == null || !name.isBlank(), "群名称不能为空");
+    ChatErrors.require(avatar == null || !avatar.isBlank(), "群头像不能为空");
     requireGroupNameLength(name);
-    Db.update("update im_room_group set name=?, avatar=?, allow_scan_enter=? where id=?", name, avatar,
-        Values.isTrue(allowScanEnter), group.getLong("id"));
-    Kv data = Kv.by("roomId", String.valueOf(roomId)).set("name", name).set("avatar", avatar);
+    String updatedName = name == null ? group.getStr("name") : name;
+    String updatedAvatar = avatar == null ? group.getStr("avatar") : avatar;
+    boolean updatedAllowScanEnter = allowScanEnter == null ? Values.isTrue(group.get("allow_scan_enter")) : allowScanEnter;
+    Db.update("update im_room_group set name=?, avatar=?, allow_scan_enter=? where id=?", updatedName, updatedAvatar,
+        updatedAllowScanEnter, group.getLong("id"));
+    Kv data = Kv.by("roomId", String.valueOf(roomId)).set("name", updatedName).set("avatar", updatedAvatar);
     Aop.get(PushService.class).push(WsBaseResp.of(WsRespType.ROOM_INFO_CHANGE, data), rooms().groupMemberUids(roomId, true));
     return true;
   }
